@@ -917,19 +917,25 @@ export component AppWindow inherits Window {
                                         background: Palette.bg-surface;
                                         border-width: 1px;
                                         border-color: Palette.border-subtle;
+                                        horizontal-stretch: 1;
 
                                         HorizontalLayout {
                                             padding: Spacing.space-md;
                                             spacing: Spacing.space-md;
-                                            alignment: center;
 
-                                            Skeleton {
-                                                variant: "circular";
-                                                skeleton-height: 48px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                horizontal-stretch: 0;
+                                                Skeleton {
+                                                    variant: "circular";
+                                                    skeleton-height: 48px;
+                                                }
                                             }
 
                                             VerticalLayout {
-                                                spacing: 8px;
+                                                spacing: 10px;
+                                                alignment: center;
+                                                horizontal-stretch: 1;
                                                 Skeleton {
                                                     variant: "text";
                                                     skeleton-height: 16px;
@@ -937,6 +943,7 @@ export component AppWindow inherits Window {
                                                 Skeleton {
                                                     variant: "text";
                                                     skeleton-height: 12px;
+                                                    width: 60%;
                                                 }
                                             }
                                         }
@@ -948,18 +955,20 @@ export component AppWindow inherits Window {
                                         background: Palette.bg-surface;
                                         border-width: 1px;
                                         border-color: Palette.border-subtle;
+                                        horizontal-stretch: 1;
 
                                         VerticalLayout {
                                             padding: Spacing.space-md;
-                                            spacing: 8px;
+                                            spacing: 10px;
 
                                             Skeleton {
                                                 variant: "rectangular";
-                                                skeleton-height: 42px;
+                                                skeleton-height: 48px;
                                             }
                                             Skeleton {
                                                 variant: "text";
                                                 skeleton-height: 12px;
+                                                width: 75%;
                                             }
                                         }
                                     }

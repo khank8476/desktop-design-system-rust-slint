@@ -13,7 +13,11 @@ export component Skeleton {
     property <float> phase: root.animated ? mod(animation-tick() / 1.5s, 1.0) : 0.0;
     property <float> pulse-opacity: root.animated ? (0.45 + 0.35 * sin(root.phase * 360deg)) : 0.5;
 
+    min-width: root.variant == "circular" ? root.skeleton-height : 20px;
+    max-width: root.variant == "circular" ? root.skeleton-height : 100000px;
+    preferred-width: root.variant == "circular" ? root.skeleton-height : 100px;
     height: root.skeleton-height;
+    horizontal-stretch: root.variant == "circular" ? 0 : 1;
 
     container := Rectangle {
         width: 100%;

@@ -100,15 +100,13 @@ export component Chip {
                     border-radius: 8px;
                     background: remove-touch.has-hover ? Palette.bg-subtle-hover : transparent;
 
-                    VerticalLayout {
-                        alignment: center;
-                        Image {
-                            source: @image-url("../../assets/icons/close.svg");
-                            width: 8px;
-                            height: 8px;
-                            colorize: Palette.text-secondary;
-                            horizontal-alignment: center;
-                        }
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 8px;
+                        height: 8px;
+                        source: @image-url("../../assets/icons/close.svg");
+                        colorize: Palette.text-secondary;
                     }
 
                     remove-touch := TouchArea {

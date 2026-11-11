@@ -84,24 +84,27 @@ export component FormField {
             HorizontalLayout {
                 padding-left: Spacing.space-md;
                 padding-right: Spacing.space-md;
-                spacing: Spacing.space-xs;
-                alignment: center;
+                spacing: Spacing.space-sm;
 
                 // Optional leading prefix (e.g. "$", "#", "SKU-")
-                if root.prefix-text != "": Text {
+                if root.prefix-text != "": VerticalLayout {
+                    alignment: center;
                     horizontal-stretch: 0;
-                    text: root.prefix-text;
-                    font-family: Typography.font-family;
-                    font-size: Typography.size-base;
-                    font-weight: Typography.weight-semibold;
-                    color: root.has-error ? Palette.danger : Palette.text-secondary;
-                    vertical-alignment: center;
+                    Text {
+                        text: root.prefix-text;
+                        font-family: Typography.font-family;
+                        font-size: Typography.size-base;
+                        font-weight: Typography.weight-semibold;
+                        color: root.has-error ? Palette.danger : Palette.text-secondary;
+                        vertical-alignment: center;
+                    }
                 }
 
                 // Core Native Input in a clipped viewport
                 text-viewport := Rectangle {
                     clip: true;
                     horizontal-stretch: 1;
+                    min-width: 40px;
                     height: 100%;
 
                     // In-frame Placeholder text
