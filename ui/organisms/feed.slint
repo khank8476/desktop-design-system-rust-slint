@@ -41,7 +41,7 @@ export component LiveFeedView {
                             width: 8px;
                             height: 8px;
                             border-radius: 4px;
-                            background: root.is-paused ? #f59e0b : #10b981;
+                            background: root.is-paused ? Palette.warning : Palette.success;
                         }
                     }
 
@@ -52,7 +52,7 @@ export component LiveFeedView {
                             font-family: Typography.font-family;
                             font-size: Typography.size-xs;
                             font-weight: Typography.weight-bold;
-                            color: root.is-paused ? #f59e0b : #10b981;
+                            color: root.is-paused ? Palette.warning : Palette.success;
                             vertical-alignment: center;
                         }
                     }

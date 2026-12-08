@@ -1,7 +1,7 @@
 // Prevent console window from popping up on Windows in release mode
 #![windows_subsystem = "windows"]
 
-use desktop_design_system::db::DatabaseManager;
+use desktop_design_system::db::{current_utc_hms, DatabaseManager, WindowState};
 use desktop_design_system::file_tree::{FileNode, FileTreeManager};
 use desktop_design_system::shortcut::{
     check_shortcut, create_shortcut, get_desktop_dir, remove_shortcut, ShortcutResult, ShortcutStatus,
@@ -64,7 +64,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut is_dark = is_dark_os;
     let mut is_sepia = false;
     let mut theme_pref_desc = "Auto-detected from OS theme".to_string();
+    let mut saved_window_state: Option<WindowState> = None;
 
+    // Single consolidated startup preference read
     if let Ok(db_init) = DatabaseManager::new("desktop_crud.db") {
         if let Ok(Some(saved_theme)) = db_init.get_preference("theme_mode") {
             match saved_theme.as_str() {
@@ -90,14 +92,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         }
-    }
 
-    app.global::<Palette>().set_dark_mode(is_dark);
-    app.global::<Palette>().set_sepia_mode(is_sepia);
-    app.set_theme_mode_status(theme_pref_desc.clone().into());
-
-    // Restore persistent accent color palette if saved in SQLite
-    if let Ok(db_init) = DatabaseManager::new("desktop_crud.db") {
         if let Ok(Some(saved_accent)) = db_init.get_preference("accent_color") {
             if let Some(col) = parse_hex_color(&saved_accent) {
                 app.global::<Palette>().set_accent(col);
@@ -105,34 +100,58 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.set_demo_color_hex(saved_accent.into());
             }
         }
+
+        if let Ok(Some(collapsed)) = db_init.get_preference("sidebar_collapsed") {
+            if collapsed == "true" {
+                app.set_sidebar_collapsed(true);
+            }
+        }
+
+        saved_window_state = db_init.get_window_state();
     }
+
+    // Restore persisted window geometry (size, position, maximized state)
+    if let Some(ref ws) = saved_window_state {
+        app.window().set_size(slint::PhysicalSize::new(ws.width, ws.height));
+        app.window().set_position(slint::PhysicalPosition::new(ws.x, ws.y));
+        if ws.maximized {
+            app.window().set_maximized(true);
+        }
+    }
+
+    app.global::<Palette>().set_dark_mode(is_dark);
+    app.global::<Palette>().set_sepia_mode(is_sepia);
+    app.set_theme_mode_status(theme_pref_desc.clone().into());
 
     // 3. Setup Live Feed Telemetry System
     let feed_items = Rc::new(slint::VecModel::<FeedItem>::default());
+    let startup_ts = current_utc_hms();
+    let active_theme_label = if is_sepia {
+        "Vintage Sepia"
+    } else if is_dark {
+        "Slate Dark"
+    } else {
+        "Clean Light"
+    };
 
     // Push initial startup events
     feed_items.push(FeedItem {
         id: "ev-init-1".into(),
-        timestamp: "18:54:00".into(),
+        timestamp: startup_ts.clone().into(),
         level: "info".into(),
         title: "Desktop Application Initialized".into(),
         message: "DirectX/Vulkan graphics pipeline ready. 120 FPS target enabled.".into(),
     });
     feed_items.push(FeedItem {
         id: "ev-init-2".into(),
-        timestamp: "18:54:01".into(),
+        timestamp: startup_ts.clone().into(),
         level: "success".into(),
         title: "Theme Mode Synchronized".into(),
-        message: format!(
-            "Active: {}. ({})",
-            if is_dark { "Slate Dark" } else { "Clean Light" },
-            theme_pref_desc
-        )
-        .into(),
+        message: format!("Active: {}. ({})", active_theme_label, theme_pref_desc).into(),
     });
     feed_items.push(FeedItem {
         id: "ev-init-3".into(),
-        timestamp: "18:54:02".into(),
+        timestamp: startup_ts.into(),
         level: "info".into(),
         title: "HiDPI Subpixel Antialiasing Active".into(),
         message: "DirectWrite font shaping calibrated for primary monitor resolution.".into(),
@@ -516,17 +535,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let db_tx_bdel = db_tx.clone();
     app.on_db_batch_delete(move || {
         if let Some(app) = app_weak_bdel.upgrade() {
-            let records = app.get_db_records();
-            let mut ids = Vec::new();
-            for i in 0..records.row_count() {
-                if let Some(r) = records.row_data(i) {
-                    if r.selected {
-                        if let Ok(id) = r.id.parse::<i64>() {
-                            ids.push(id);
-                        }
-                    }
-                }
-            }
+            let ids = collect_selected_ids(&app);
             if !ids.is_empty() {
                 let _ = db_tx_bdel.send(DbCmd::DeleteMultiple { ids });
             }
@@ -538,17 +547,7 @@ fn main() -> Result<(), slint::PlatformError> {
     app.on_db_batch_set_status(move |new_status_slint| {
         let new_status = new_status_slint.to_string();
         if let Some(app) = app_weak_bstat.upgrade() {
-            let records = app.get_db_records();
-            let mut ids = Vec::new();
-            for i in 0..records.row_count() {
-                if let Some(r) = records.row_data(i) {
-                    if r.selected {
-                        if let Ok(id) = r.id.parse::<i64>() {
-                            ids.push(id);
-                        }
-                    }
-                }
-            }
+            let ids = collect_selected_ids(&app);
             if !ids.is_empty() {
                 let _ = db_tx_bstat.send(DbCmd::UpdateMultiple {
                     ids,
@@ -565,17 +564,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let db_tx_bupd = db_tx.clone();
     app.on_db_batch_update(move |apply_run, run_slint, apply_st, st_slint, apply_lat, lat_slint| {
         if let Some(app) = app_weak_bupd.upgrade() {
-            let records = app.get_db_records();
-            let mut ids = Vec::new();
-            for i in 0..records.row_count() {
-                if let Some(r) = records.row_data(i) {
-                    if r.selected {
-                        if let Ok(id) = r.id.parse::<i64>() {
-                            ids.push(id);
-                        }
-                    }
-                }
-            }
+            let ids = collect_selected_ids(&app);
             if !ids.is_empty() {
                 let _ = db_tx_bupd.send(DbCmd::UpdateMultiple {
                     ids,
@@ -590,15 +579,6 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // 9. Initial Load from SQLite on Startup
     let _ = db_tx.send(DbCmd::LoadAll);
-
-    // Restore User Preferences from SQLite (Persistent Sidebar & UI State)
-    if let Ok(db_init) = DatabaseManager::new("desktop_crud.db") {
-        if let Ok(Some(collapsed)) = db_init.get_preference("sidebar_collapsed") {
-            if collapsed == "true" {
-                app.set_sidebar_collapsed(true);
-            }
-        }
-    }
 
     let db_tx_pref = db_tx.clone();
     app.on_sidebar_toggle_collapsed(move |collapsed| {
@@ -683,15 +663,20 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let app_weak_hw = app.as_weak();
     app.on_refresh_hardware_diagnostics(move || {
-        let diag = SystemDiagnostics::query();
-        if let Some(app) = app_weak_hw.upgrade() {
-            apply_hardware_diagnostics(&app, &diag);
-            app.invoke_trigger_sample_toast(
-                "success".into(),
-                "Hardware Resampled".into(),
-                "Hardware telemetry and GPU status refreshed from system registry.".into(),
-            );
-        }
+        let app_weak = app_weak_hw.clone();
+        std::thread::spawn(move || {
+            let diag = SystemDiagnostics::query();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = app_weak.upgrade() {
+                    apply_hardware_diagnostics(&app, &diag);
+                    app.invoke_trigger_sample_toast(
+                        "success".into(),
+                        "Hardware Resampled".into(),
+                        "Hardware telemetry and GPU status refreshed from system registry.".into(),
+                    );
+                }
+            });
+        });
     });
 
     // 11. In-Process File Explorer TreeView Engine & Directory Browser
@@ -704,13 +689,22 @@ fn main() -> Result<(), slint::PlatformError> {
     let tree_mgr_expand = tree_manager.clone();
     let app_weak_expand = app.as_weak();
     app.on_tree_toggle_expand(move |node_id, _curr_state| {
-        let mut mgr = tree_mgr_expand.lock().unwrap();
-        mgr.toggle_expand(node_id.as_str());
-        let visible = mgr.generate_visible_nodes();
-        if let Some(app) = app_weak_expand.upgrade() {
-            let mapped = map_file_nodes(&visible);
-            app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
-        }
+        let node_id_str = node_id.to_string();
+        let tree_mgr = tree_mgr_expand.clone();
+        let app_weak = app_weak_expand.clone();
+        std::thread::spawn(move || {
+            let visible = {
+                let Ok(mut mgr) = tree_mgr.lock() else { return };
+                mgr.toggle_expand(&node_id_str);
+                mgr.generate_visible_nodes()
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = app_weak.upgrade() {
+                    let mapped = map_file_nodes(&visible);
+                    app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
+                }
+            });
+        });
     });
 
     let app_weak_sel = app.as_weak();
@@ -730,20 +724,29 @@ fn main() -> Result<(), slint::PlatformError> {
     let tree_mgr_refresh = tree_manager.clone();
     let app_weak_refresh = app.as_weak();
     app.on_tree_refresh_scan(move || {
-        let mut mgr = tree_mgr_refresh.lock().unwrap();
-        let cur_path = mgr.current_root_display();
-        let _ = mgr.set_root(&cur_path);
-        let visible = mgr.generate_visible_nodes();
-        if let Some(app) = app_weak_refresh.upgrade() {
-            let mapped = map_file_nodes(&visible);
-            app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
-            app.set_tree_current_path(mgr.current_root_display().into());
-            app.invoke_trigger_sample_toast(
-                "success".into(),
-                "Filesystem Rescanned".into(),
-                format!("Indexed {} files and folders in-process.", visible.len()).into(),
-            );
-        }
+        let tree_mgr = tree_mgr_refresh.clone();
+        let app_weak = app_weak_refresh.clone();
+        std::thread::spawn(move || {
+            let (visible, root_disp) = {
+                let Ok(mut mgr) = tree_mgr.lock() else { return };
+                let cur_path = mgr.current_root_display();
+                let _ = mgr.set_root(&cur_path);
+                (mgr.generate_visible_nodes(), mgr.current_root_display())
+            };
+            let count = visible.len();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = app_weak.upgrade() {
+                    let mapped = map_file_nodes(&visible);
+                    app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
+                    app.set_tree_current_path(root_disp.into());
+                    app.invoke_trigger_sample_toast(
+                        "success".into(),
+                        "Filesystem Rescanned".into(),
+                        format!("Indexed {} files and folders in-process.", count).into(),
+                    );
+                }
+            });
+        });
     });
 
     // Native in-process Folder Picker Dialog (runs asynchronously to maintain 120 FPS UI loop)
@@ -755,86 +758,109 @@ fn main() -> Result<(), slint::PlatformError> {
         std::thread::spawn(move || {
             if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                 let path_str = folder.to_string_lossy().to_string();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(app) = app_weak.upgrade() {
-                        let mut mgr = tree_mgr.lock().unwrap();
-                        if let Ok(()) = mgr.set_root(&folder) {
-                            let visible = mgr.generate_visible_nodes();
+                let visible_opt = {
+                    let Ok(mut mgr) = tree_mgr.lock() else { return };
+                    mgr.set_root(&folder).ok().map(|()| mgr.generate_visible_nodes())
+                };
+                if let Some(visible) = visible_opt {
+                    let count = visible.len();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = app_weak.upgrade() {
                             let mapped = map_file_nodes(&visible);
                             app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
-                            app.set_tree_current_path(path_str.clone().into());
+                            app.set_tree_current_path(path_str.into());
                             app.invoke_trigger_sample_toast(
                                 "success".into(),
                                 "Directory Loaded".into(),
-                                format!("Loaded {} files and folders.", visible.len()).into(),
+                                format!("Loaded {} files and folders.", count).into(),
                             );
                         }
-                    }
-                });
+                    });
+                }
             }
         });
     });
 
-    // Load directory from manual path input
+    // Load directory from manual path input (offloaded from UI thread)
     let app_weak_load = app.as_weak();
     let tree_mgr_load = tree_manager.clone();
     app.on_tree_load_path(move |raw_path| {
-        let trimmed = raw_path.trim();
+        let trimmed = raw_path.trim().to_string();
         if trimmed.is_empty() { return; }
-        let mut mgr = tree_mgr_load.lock().unwrap();
-        match mgr.set_root(trimmed) {
-            Ok(()) => {
-                let visible = mgr.generate_visible_nodes();
-                let mapped = map_file_nodes(&visible);
-                if let Some(app) = app_weak_load.upgrade() {
-                    app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
-                    app.set_tree_current_path(mgr.current_root_display().into());
-                    app.invoke_trigger_sample_toast(
-                        "success".into(),
-                        "Directory Loaded".into(),
-                        format!("Indexed {} items in selected directory.", visible.len()).into(),
-                    );
+        let app_weak = app_weak_load.clone();
+        let tree_mgr = tree_mgr_load.clone();
+        std::thread::spawn(move || {
+            let res = {
+                let Ok(mut mgr) = tree_mgr.lock() else { return };
+                match mgr.set_root(&trimmed) {
+                    Ok(()) => Ok((mgr.generate_visible_nodes(), mgr.current_root_display())),
+                    Err(err) => Err(err.to_string()),
                 }
-            }
-            Err(err) => {
-                if let Some(app) = app_weak_load.upgrade() {
-                    app.invoke_trigger_sample_toast(
-                        "danger".into(),
-                        "Invalid Directory".into(),
-                        err.to_string().into(),
-                    );
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = app_weak.upgrade() {
+                    match res {
+                        Ok((visible, root_disp)) => {
+                            let count = visible.len();
+                            let mapped = map_file_nodes(&visible);
+                            app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
+                            app.set_tree_current_path(root_disp.into());
+                            app.invoke_trigger_sample_toast(
+                                "success".into(),
+                                "Directory Loaded".into(),
+                                format!("Indexed {} items in selected directory.", count).into(),
+                            );
+                        }
+                        Err(err) => {
+                            app.invoke_trigger_sample_toast(
+                                "danger".into(),
+                                "Invalid Directory".into(),
+                                err.into(),
+                            );
+                        }
+                    }
                 }
-            }
-        }
+            });
+        });
     });
 
-    // Quick jump directory shortcuts
+    // Quick jump directory shortcuts (offloaded from UI thread)
     let app_weak_jump = app.as_weak();
     let tree_mgr_jump = tree_manager.clone();
     app.on_tree_quick_jump(move |target| {
-        let target_str = target.as_str();
-        let dest = match target_str {
-            "desktop" => get_desktop_dir().ok(),
-            "home" => std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok(),
-            _ => Some(PathBuf::from(".")),
-        };
-
-        if let Some(dest_path) = dest {
-            let mut mgr = tree_mgr_jump.lock().unwrap();
-            if let Ok(()) = mgr.set_root(&dest_path) {
-                let visible = mgr.generate_visible_nodes();
-                let mapped = map_file_nodes(&visible);
-                if let Some(app) = app_weak_jump.upgrade() {
-                    app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
-                    app.set_tree_current_path(mgr.current_root_display().into());
-                    app.invoke_trigger_sample_toast(
-                        "info".into(),
-                        "Switched Directory".into(),
-                        format!("Switched to {} ({} items).", target_str, visible.len()).into(),
-                    );
+        let target_str = target.to_string();
+        let app_weak = app_weak_jump.clone();
+        let tree_mgr = tree_mgr_jump.clone();
+        std::thread::spawn(move || {
+            let dest = match target_str.as_str() {
+                "desktop" => get_desktop_dir().ok(),
+                "home" => std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).ok(),
+                _ => Some(PathBuf::from(".")),
+            };
+            if let Some(dest_path) = dest {
+                let loaded = {
+                    let Ok(mut mgr) = tree_mgr.lock() else { return };
+                    mgr.set_root(&dest_path)
+                        .ok()
+                        .map(|()| (mgr.generate_visible_nodes(), mgr.current_root_display()))
+                };
+                if let Some((visible, root_disp)) = loaded {
+                    let count = visible.len();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = app_weak.upgrade() {
+                            let mapped = map_file_nodes(&visible);
+                            app.set_tree_items(Rc::new(slint::VecModel::from(mapped)).into());
+                            app.set_tree_current_path(root_disp.into());
+                            app.invoke_trigger_sample_toast(
+                                "info".into(),
+                                "Switched Directory".into(),
+                                format!("Switched to {} ({} items).", target_str, count).into(),
+                            );
+                        }
+                    });
                 }
             }
-        }
+        });
     });
 
     // 12. Native Desktop Shortcut Integration
@@ -1038,6 +1064,13 @@ fn main() -> Result<(), slint::PlatformError> {
                         "Run 'cargo run --example dev_forge' to launch the developer utility studio.".into(),
                     );
                 }
+                "open-billing" => {
+                    app.invoke_trigger_sample_toast(
+                        "info".into(),
+                        "DevBilling Studio".into(),
+                        "Run 'cargo run --example billing_hub' to launch the payment & licensing hub.".into(),
+                    );
+                }
                 "open-treeview" => {
                     app.set_selected_tab(0);
                     app.set_selected_tier_tab(2);
@@ -1087,7 +1120,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     });
 
-    // 14. Connect Live Command Palette Search Filter
+    // 14. Connect Live Command Palette Search Filter (Single Source of Truth)
     let all_commands = vec![
         CommandItem { id: "toggle-theme".into(), title: "Cycle Theme (Slate / Light / Sepia)".into(), category: "Preferences".into(), shortcut: "Ctrl+T".into(), icon: "theme".into() },
         CommandItem { id: "set-theme-sepia".into(), title: "Switch to Vintage Sepia Theme".into(), category: "Preferences".into(), shortcut: "".into(), icon: "theme".into() },
@@ -1097,13 +1130,15 @@ fn main() -> Result<(), slint::PlatformError> {
         CommandItem { id: "table-deselect-all".into(), title: "Deselect All Services".into(), category: "Table".into(), shortcut: "".into(), icon: "system".into() },
         CommandItem { id: "open-pos".into(), title: "Launch POS Retail Terminal".into(), category: "Examples".into(), shortcut: "F8".into(), icon: "pos".into() },
         CommandItem { id: "open-devforge".into(), title: "Launch DevForge Developer Studio".into(), category: "Examples".into(), shortcut: "F9".into(), icon: "devforge".into() },
+        CommandItem { id: "open-billing".into(), title: "Launch DevBilling Studio".into(), category: "Examples".into(), shortcut: "F10".into(), icon: "system".into() },
         CommandItem { id: "open-treeview".into(), title: "Scan Local Workspace Filesystem".into(), category: "Explorer".into(), shortcut: "Ctrl+E".into(), icon: "explorer".into() },
         CommandItem { id: "refresh-telemetry".into(), title: "Refresh 360° Hardware Telemetry".into(), category: "System".into(), shortcut: "F5".into(), icon: "telemetry".into() },
         CommandItem { id: "create-shortcut".into(), title: "Create Native Desktop Shortcut".into(), category: "System".into(), shortcut: "".into(), icon: "shortcut".into() },
     ];
+    app.set_palette_commands(Rc::new(slint::VecModel::from(all_commands.clone())).into());
 
     let app_weak_search = app.as_weak();
-    let commands_ref = all_commands.clone();
+    let commands_ref = all_commands;
     app.on_command_palette_search(move |query_slint| {
         let q = query_slint.trim().to_lowercase();
         let filtered: Vec<CommandItem> = if q.is_empty() {
@@ -1127,11 +1162,69 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    // 15. Persist Window Size, Position & Maximized State on Close (Like Edge / Chrome)
+    let app_weak_close = app.as_weak();
+    let fallback_ws = saved_window_state.unwrap_or(WindowState {
+        x: 100,
+        y: 100,
+        width: 1080,
+        height: 760,
+        maximized: false,
+    });
+    app.window().on_close_requested(move || {
+        if let Some(app) = app_weak_close.upgrade() {
+            let win = app.window();
+            let is_max = win.is_maximized();
+            let is_min = win.is_minimized();
+            let pos = win.position();
+            let size = win.size();
+
+            let state_to_save = if is_min || is_max {
+                WindowState {
+                    x: fallback_ws.x,
+                    y: fallback_ws.y,
+                    width: fallback_ws.width,
+                    height: fallback_ws.height,
+                    maximized: is_max,
+                }
+            } else {
+                WindowState {
+                    x: pos.x,
+                    y: pos.y,
+                    width: size.width.max(WindowState::MIN_WIDTH),
+                    height: size.height.max(WindowState::MIN_HEIGHT),
+                    maximized: false,
+                }
+            };
+
+            // Synchronous save on close ensures durability before process exit
+            if let Ok(db_close) = DatabaseManager::new("desktop_crud.db") {
+                let _ = db_close.set_window_state(&state_to_save);
+            }
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+
     // Keep active timers alive for application lifespan
     let _timer_ref = (&timer, &toast_timer);
 
-    // 14. Start the native desktop event loop
+    // 16. Start the native desktop event loop
     app.run()
+}
+
+fn collect_selected_ids(app: &AppWindow) -> Vec<i64> {
+    let records = app.get_db_records();
+    let mut ids = Vec::new();
+    for i in 0..records.row_count() {
+        if let Some(r) = records.row_data(i) {
+            if r.selected {
+                if let Ok(id) = r.id.parse::<i64>() {
+                    ids.push(id);
+                }
+            }
+        }
+    }
+    ids
 }
 
 fn parse_hex_color(hex: &str) -> Option<slint::Color> {

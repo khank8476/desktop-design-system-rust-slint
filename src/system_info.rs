@@ -45,11 +45,11 @@ impl SystemDiagnostics {
     }
 
     pub fn query() -> Self {
-        let mut sys = match System::new_all() {
+        // System::new_all() already populates CPU, memory, and process telemetry
+        let sys = match System::new_all() {
             Ok(s) => s,
             Err(_) => return Self::fallback(),
         };
-        sys.refresh_all();
 
         let os_name = System::name().unwrap_or_else(|_| "Windows 64-bit".to_string());
         let os_version = System::os_version().unwrap_or_else(|_| "11.0".to_string());

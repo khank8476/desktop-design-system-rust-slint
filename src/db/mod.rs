@@ -250,6 +250,75 @@ impl DatabaseManager {
         )?;
         Ok(())
     }
+
+    /// Load persisted window geometry if valid
+    pub fn get_window_state(&self) -> Option<WindowState> {
+        self.get_preference("window_state")
+            .ok()
+            .flatten()
+            .and_then(|s| WindowState::parse(&s))
+    }
+
+    /// Persist window geometry to preferences
+    pub fn set_window_state(&self, state: &WindowState) -> Result<()> {
+        self.set_preference("window_state", &state.serialize())
+    }
+}
+
+/// Persisted native window geometry (physical pixels + maximized flag)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowState {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+impl WindowState {
+    pub const MIN_WIDTH: u32 = 960;
+    pub const MIN_HEIGHT: u32 = 680;
+
+    /// Parses `"x,y,width,height,maximized"` and rejects off-screen/minimized or undersized values
+    pub fn parse(raw: &str) -> Option<Self> {
+        let parts: Vec<&str> = raw.trim().split(',').collect();
+        if parts.len() != 5 {
+            return None;
+        }
+        let x: i32 = parts[0].parse().ok()?;
+        let y: i32 = parts[1].parse().ok()?;
+        let width: u32 = parts[2].parse().ok()?;
+        let height: u32 = parts[3].parse().ok()?;
+        let maximized: bool = parts[4].parse().ok()?;
+
+        // Reject Windows minimized sentinel (-32000, -32000) or absurd coordinates, and enforce minimum size
+        if x < -10000 || y < -10000 || x > 20000 || y > 20000 {
+            return None;
+        }
+        if width < Self::MIN_WIDTH || height < Self::MIN_HEIGHT || width > 16384 || height > 16384 {
+            return None;
+        }
+
+        Some(Self {
+            x,
+            y,
+            width,
+            height,
+            maximized,
+        })
+    }
+
+    pub fn serialize(&self) -> String {
+        format!(
+            "{},{},{},{},{}",
+            self.x, self.y, self.width, self.height, self.maximized
+        )
+    }
+}
+
+/// Helper function to generate clean HH:MM:SS UTC timestamps without pulling heavy chrono crate
+pub fn current_utc_hms() -> String {
+    chrono_now_str()
 }
 
 /// Helper function to generate clean ISO-like timestamps without pulling heavy chrono crate
@@ -364,5 +433,26 @@ mod tests {
         for id in ids {
             assert!(remaining.iter().all(|r| r.id != id));
         }
+    }
+
+    #[test]
+    fn test_window_state_persistence_and_validation() {
+        let db = DatabaseManager::new_in_memory().expect("In-memory DB init failed");
+        assert_eq!(db.get_window_state(), None);
+
+        let state = WindowState {
+            x: 120,
+            y: 80,
+            width: 1280,
+            height: 820,
+            maximized: true,
+        };
+        db.set_window_state(&state).expect("Failed to save window state");
+        assert_eq!(db.get_window_state(), Some(state));
+
+        // Reject Windows minimized (-32000) or undersized bounds
+        assert_eq!(WindowState::parse("-32000,-32000,1080,760,false"), None);
+        assert_eq!(WindowState::parse("100,100,400,300,false"), None);
+        assert_eq!(WindowState::parse("invalid"), None);
     }
 }

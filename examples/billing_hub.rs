@@ -3,6 +3,7 @@
 
 use rusqlite::{params, Connection};
 use slint::{ComponentHandle, VecModel};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -159,12 +160,79 @@ impl BillingDb {
 fn now_str() -> String {
     let now = std::time::SystemTime::now();
     let duration = now.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let secs = duration.as_secs();
-    // Simplified human-readable UTC timestamp
+    let secs = duration.as_secs() as i64;
     let s = secs % 60;
     let m = (secs / 60) % 60;
     let h = (secs / 3600) % 24;
-    format!("2026-11-02 {:02}:{:02}:{:02} UTC", h, m, s)
+    let days = secs / 86400;
+
+    // Howard Hinnant's civil-from-days algorithm (UTC)
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yr = y + if mo <= 2 { 1 } else { 0 };
+
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", yr, mo, d, h, m, s)
+}
+
+fn activate_purchase(
+    ui: &BillingHubWindow,
+    db_lock: &BillingDb,
+    title: &str,
+    price: &str,
+    rail_label: &str,
+    ledger_status: &str,
+) {
+    if title.contains("Pack") || title.contains("Credits") {
+        let add_amt = if title.contains("25,000") {
+            25000
+        } else if title.contains("5,000") {
+            5000
+        } else {
+            1000
+        };
+        let (_, _, _, _, cur_credits, cur_max) = db_lock.get_license();
+        let _ = db_lock.update_credits(cur_credits + add_amt);
+        let _ = db_lock.add_ledger_entry(
+            &now_str(),
+            &format!("Prepaid Credit Pack ({})", title),
+            &format!("+{} Credits ({})", add_amt, price),
+            ledger_status,
+        );
+        ui.set_available_credits(cur_credits + add_amt);
+        ui.set_max_credits(cur_max + add_amt);
+    } else {
+        let is_ent = title.contains("Enterprise");
+        let plan_id = if is_ent { "enterprise" } else { "pro" };
+        let plan_name = if is_ent { "Enterprise Studio" } else { "Pro Developer" };
+        let key = if is_ent {
+            "LIC-ED25519-ENT-8841-SCALE"
+        } else {
+            "LIC-ED25519-PRO-9482-DEV"
+        };
+        let max_c = if is_ent { 25000 } else { 5000 };
+        let _ = db_lock.upgrade_plan(plan_id, plan_name, key, "2027-11-02 (365 Days)", max_c, max_c);
+        let _ = db_lock.add_ledger_entry(
+            &now_str(),
+            &format!("Subscription Upgrade ({})", plan_name),
+            &format!("{} ({})", price, rail_label),
+            ledger_status,
+        );
+        ui.set_active_plan(plan_id.into());
+        ui.set_active_plan_name(plan_name.into());
+        ui.set_license_key(key.into());
+        ui.set_available_credits(max_c);
+        ui.set_max_credits(max_c);
+    }
+
+    let entries = db_lock.get_ledger();
+    ui.set_ledger_entries(Rc::new(VecModel::from(entries)).into());
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -248,36 +316,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.on_simulate_upi(move || {
             let Some(ui) = app_weak.upgrade() else { return };
             ui.set_checkout_feedback("UPI Webhook Received: ₹ Verified via HDFC Bank Gateway!".into());
-            
-            // Activate plan
+
             let title = ui.get_checkout_plan_title().to_string();
             let price = ui.get_checkout_plan_price().to_string();
-            let db_lock = db.lock().unwrap();
-
-            if title.contains("Pack") || title.contains("Credits") {
-                let add_amt = if title.contains("25,000") { 25000 } else if title.contains("5,000") { 5000 } else { 1000 };
-                let (_, _, _, _, cur_credits, cur_max) = db_lock.get_license();
-                let _ = db_lock.update_credits(cur_credits + add_amt);
-                let _ = db_lock.add_ledger_entry(&now_str(), &format!("Prepaid Credit Pack ({})", title), &format!("+{} Credits ({})", add_amt, price), "UPI_VERIFIED");
-                ui.set_available_credits(cur_credits + add_amt);
-                ui.set_max_credits(cur_max + add_amt);
-            } else {
-                let is_ent = title.contains("Enterprise");
-                let plan_id = if is_ent { "enterprise" } else { "pro" };
-                let plan_name = if is_ent { "Enterprise Studio" } else { "Pro Developer" };
-                let key = if is_ent { "LIC-ED25519-ENT-8841-SCALE" } else { "LIC-ED25519-PRO-9482-DEV" };
-                let max_c = if is_ent { 25000 } else { 5000 };
-                let _ = db_lock.upgrade_plan(plan_id, plan_name, key, "2027-11-02 (365 Days)", max_c, max_c);
-                let _ = db_lock.add_ledger_entry(&now_str(), &format!("Subscription Upgrade ({})", plan_name), &format!("{} (UPI Dynamic QR)", price), "UPI_VERIFIED");
-                ui.set_active_plan(plan_id.into());
-                ui.set_active_plan_name(plan_name.into());
-                ui.set_license_key(key.into());
-                ui.set_available_credits(max_c);
-                ui.set_max_credits(max_c);
+            if let Ok(db_lock) = db.lock() {
+                activate_purchase(&ui, &db_lock, &title, &price, "UPI Dynamic QR", "UPI_VERIFIED");
             }
-
-            let entries = db_lock.get_ledger();
-            ui.set_ledger_entries(Rc::new(VecModel::from(entries)).into());
 
             ui.set_toast_title("🇮🇳 UPI Payment Confirmed".into());
             ui.set_toast_message("Instant settlement confirmed via NPCI. License entitlement updated.".into());
@@ -286,10 +330,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // 4. Simulate Non-Custodial Crypto Block Confirmation Sequence
+    // 4. Simulate Non-Custodial Crypto Block Confirmation Sequence (reusable timer, zero Rc cycles)
+    let crypto_timer = Rc::new(RefCell::new(slint::Timer::default()));
     {
         let app_weak = app_handle.clone();
         let db = Arc::clone(&db);
+        let crypto_timer_ref = Rc::clone(&crypto_timer);
         app.on_simulate_crypto(move || {
             let Some(ui) = app_weak.upgrade() else { return };
             ui.set_checkout_crypto_step(1); // Mempool
@@ -297,65 +343,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let app_tick = app_weak.clone();
             let db_tick = Arc::clone(&db);
-            let mut tick_count = 0;
+            let tick_count = Rc::new(Cell::new(0u32));
+            let timer_weak = Rc::downgrade(&crypto_timer_ref);
 
-            let timer = Rc::new(slint::Timer::default());
-            let timer_clone = Rc::clone(&timer);
+            crypto_timer_ref.borrow_mut().start(
+                slint::TimerMode::Repeated,
+                Duration::from_millis(600),
+                move || {
+                    let Some(ui) = app_tick.upgrade() else { return };
+                    let next_tick = tick_count.get() + 1;
+                    tick_count.set(next_tick);
 
-            timer.start(slint::TimerMode::Repeated, Duration::from_millis(600), move || {
-                let Some(ui) = app_tick.upgrade() else { return };
-                tick_count += 1;
+                    if next_tick == 1 {
+                        ui.set_checkout_crypto_step(2);
+                        ui.set_checkout_crypto_blocks(4);
+                        ui.set_checkout_feedback("Block confirmed (4/12). Validating state root on Polygon...".into());
+                    } else if next_tick == 2 {
+                        ui.set_checkout_crypto_blocks(8);
+                        ui.set_checkout_feedback("Block confirmed (8/12). Approaching finality...".into());
+                    } else if next_tick >= 3 {
+                        ui.set_checkout_crypto_step(3);
+                        ui.set_checkout_crypto_blocks(12);
+                        ui.set_checkout_feedback("12/12 Blocks Finalized! On-Chain USDT Payment Verified.".into());
 
-                if tick_count == 1 {
-                    ui.set_checkout_crypto_step(2);
-                    ui.set_checkout_crypto_blocks(4);
-                    ui.set_checkout_feedback("Block confirmed (4/12). Validating state root on Polygon...".into());
-                } else if tick_count == 2 {
-                    ui.set_checkout_crypto_blocks(8);
-                    ui.set_checkout_feedback("Block confirmed (8/12). Approaching finality...".into());
-                } else if tick_count >= 3 {
-                    ui.set_checkout_crypto_step(3);
-                    ui.set_checkout_crypto_blocks(12);
-                    ui.set_checkout_feedback("12/12 Blocks Finalized! On-Chain USDT Payment Verified.".into());
+                        let title = ui.get_checkout_plan_title().to_string();
+                        let price = ui.get_checkout_plan_price().to_string();
+                        if let Ok(db_lock) = db_tick.lock() {
+                            activate_purchase(&ui, &db_lock, &title, &price, "Polygon USDT", "ONCHAIN_USDT");
+                        }
 
-                    // Activate
-                    let title = ui.get_checkout_plan_title().to_string();
-                    let price = ui.get_checkout_plan_price().to_string();
-                    let db_lock = db_tick.lock().unwrap();
+                        ui.set_toast_title("⚡ Crypto Payment Finalized".into());
+                        ui.set_toast_message("12 Polygon confirmations verified with zero private key exposure.".into());
+                        ui.set_toast_status("success".into());
+                        ui.set_toast_open(true);
 
-                    if title.contains("Pack") || title.contains("Credits") {
-                        let add_amt = if title.contains("25,000") { 25000 } else if title.contains("5,000") { 5000 } else { 1000 };
-                        let (_, _, _, _, cur_credits, cur_max) = db_lock.get_license();
-                        let _ = db_lock.update_credits(cur_credits + add_amt);
-                        let _ = db_lock.add_ledger_entry(&now_str(), &format!("Prepaid Credit Pack ({})", title), &format!("+{} Credits ({})", add_amt, price), "ONCHAIN_USDT");
-                        ui.set_available_credits(cur_credits + add_amt);
-                        ui.set_max_credits(cur_max + add_amt);
-                    } else {
-                        let is_ent = title.contains("Enterprise");
-                        let plan_id = if is_ent { "enterprise" } else { "pro" };
-                        let plan_name = if is_ent { "Enterprise Studio" } else { "Pro Developer" };
-                        let key = if is_ent { "LIC-ED25519-ENT-8841-SCALE" } else { "LIC-ED25519-PRO-9482-DEV" };
-                        let max_c = if is_ent { 25000 } else { 5000 };
-                        let _ = db_lock.upgrade_plan(plan_id, plan_name, key, "2027-11-02 (365 Days)", max_c, max_c);
-                        let _ = db_lock.add_ledger_entry(&now_str(), &format!("Subscription Upgrade ({})", plan_name), &format!("{} (Polygon USDT)", price), "ONCHAIN_USDT");
-                        ui.set_active_plan(plan_id.into());
-                        ui.set_active_plan_name(plan_name.into());
-                        ui.set_license_key(key.into());
-                        ui.set_available_credits(max_c);
-                        ui.set_max_credits(max_c);
+                        if let Some(t) = timer_weak.upgrade() {
+                            t.borrow().stop();
+                        }
                     }
-
-                    let entries = db_lock.get_ledger();
-                    ui.set_ledger_entries(Rc::new(VecModel::from(entries)).into());
-
-                    ui.set_toast_title("⚡ Crypto Payment Finalized".into());
-                    ui.set_toast_message("12 Polygon confirmations verified with zero private key exposure.".into());
-                    ui.set_toast_status("success".into());
-                    ui.set_toast_open(true);
-
-                    timer_clone.stop();
-                }
-            });
+                },
+            );
         });
     }
 
@@ -387,8 +414,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 7. Toggle Theme
     {
+        let app_weak = app_handle.clone();
         app.on_toggle_theme(move || {
-            // Slint Palette dark-mode toggle
+            let Some(ui) = app_weak.upgrade() else { return };
+            let dark = ui.global::<Palette>().get_dark_mode();
+            ui.global::<Palette>().set_dark_mode(!dark);
         });
     }
 

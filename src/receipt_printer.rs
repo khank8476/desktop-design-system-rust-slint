@@ -33,21 +33,35 @@ fn format_money(cents: i32) -> String {
 }
 
 fn center_text(text: &str, width: usize) -> String {
-    if text.len() >= width {
-        return text[..width].to_string();
+    let char_count = text.chars().count();
+    if char_count >= width {
+        return text.chars().take(width).collect();
     }
-    let left_pad = (width - text.len()) / 2;
-    let right_pad = width - text.len() - left_pad;
+    let left_pad = (width - char_count) / 2;
+    let right_pad = width - char_count - left_pad;
     format!("{}{}{}", " ".repeat(left_pad), text, " ".repeat(right_pad))
 }
 
 fn left_right_align(left: &str, right: &str, width: usize) -> String {
-    let combined_len = left.len() + right.len();
+    let combined_len = left.chars().count() + right.chars().count();
     if combined_len >= width {
         return format!("{} {}", left, right);
     }
     let spaces = width - combined_len;
     format!("{}{}{}", left, " ".repeat(spaces), right)
+}
+
+/// Sanitizes an order/document identifier into a safe filename stem (no path traversal or shell chars)
+pub fn sanitize_filename_stem(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if cleaned.is_empty() {
+        "receipt".to_string()
+    } else {
+        cleaned
+    }
 }
 
 /// Generates a clean 80mm industrial monospaced receipt (48 columns standard)
@@ -214,30 +228,55 @@ pub fn save_receipt_to_disk(data: &ReceiptData) -> Result<PathBuf, String> {
             .map_err(|e| format!("Failed to create receipts directory: {}", e))?;
     }
 
-    let file_path = receipts_dir.join(format!("{}.txt", data.order_no));
+    let safe_stem = sanitize_filename_stem(&data.order_no);
+    let file_path = receipts_dir.join(format!("{}.txt", safe_stem));
     let raw_text = generate_ascii_receipt(data, 48);
 
     fs::write(&file_path, raw_text)
         .map_err(|e| format!("Failed to write receipt file: {}", e))?;
 
     // Also write binary ESC/POS stream
-    let prn_path = receipts_dir.join(format!("{}.prn", data.order_no));
+    let prn_path = receipts_dir.join(format!("{}.prn", safe_stem));
     let esc_bytes = generate_esc_pos_bytes(data);
     let _ = fs::write(prn_path, esc_bytes);
 
     Ok(file_path)
 }
 
-/// Dispatches print job: writes receipt to disk and executes system print/viewer
+/// Dispatches print job: writes receipt to disk and opens default viewer without spawning a shell
 pub fn spool_receipt_print(data: &ReceiptData) -> Result<PathBuf, String> {
     let path = save_receipt_to_disk(data)?;
 
-    // On Windows, launch the generated receipt in notepad / default viewer
+    // On Windows, invoke ShellExecuteW directly in-process (zero cmd.exe / conhost flash, zero shell injection)
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("cmd")
-            .args(["/c", "start", "", &path.to_string_lossy()])
-            .spawn();
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+
+        let op: Vec<u16> = OsStr::new("open").encode_wide().chain(std::iter::once(0)).collect();
+        let file: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1, // SW_SHOWNORMAL
+            );
+        }
     }
 
     Ok(path)
@@ -300,6 +339,22 @@ mod tests {
         // Verify ESC @ (init) and GS V 0 (cut)
         assert_eq!(&bytes[0..2], &[0x1B, 0x40]);
         assert_eq!(&bytes[bytes.len() - 3..], &[0x1D, 0x56, 0x00]);
+    }
+
+    #[test]
+    fn test_sanitize_filename_stem_blocks_traversal_and_shell_chars() {
+        assert_eq!(sanitize_filename_stem("../../etc/passwd"), "etcpasswd");
+        assert_eq!(sanitize_filename_stem("ORD-123 & calc.exe"), "ORD-123calcexe");
+        assert_eq!(sanitize_filename_stem(".../\\|*?"), "receipt");
+        assert_eq!(sanitize_filename_stem("ORD_2026-01"), "ORD_2026-01");
+    }
+
+    #[test]
+    fn test_utf8_center_text_does_not_panic() {
+        let mut r = create_test_receipt();
+        r.merchant_name = "Café • Roastery ₹100 — Artisan Espresso & Bakery".to_string();
+        let txt = generate_ascii_receipt(&r, 16);
+        assert!(!txt.is_empty());
     }
 }
 

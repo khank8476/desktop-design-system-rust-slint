@@ -1663,9 +1663,12 @@ export component AppWindow inherits Window {
                                                             letter-spacing: 0.5px;
                                                         }
 
-                                                        Badge {
-                                                            text: root.tree-selected-is-folder ? "Folder" : "File";
-                                                            variant: root.tree-selected-is-folder ? "secondary" : "primary";
+                                                        VerticalLayout {
+                                                            alignment: center;
+                                                            Badge {
+                                                                text: root.tree-selected-is-folder ? "Folder" : "File";
+                                                                variant: root.tree-selected-is-folder ? "neutral" : "primary";
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -2122,18 +2125,27 @@ export component AppWindow inherits Window {
                                                 }
                                                 HorizontalLayout {
                                                     alignment: space-between;
-                                                    Text { text: "USB / Serial:"; font-size: Typography.size-xs; color: Palette.text-secondary; }
-                                                    Badge { text: "Virtual COM3"; variant: "neutral"; }
+                                                    Text { text: "USB / Serial:"; font-size: Typography.size-xs; color: Palette.text-secondary; vertical-alignment: center; }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Badge { text: "Virtual COM3"; variant: "neutral"; }
+                                                    }
                                                 }
                                                 HorizontalLayout {
                                                     alignment: space-between;
-                                                    Text { text: "Windows Spooler:"; font-size: Typography.size-xs; color: Palette.text-secondary; }
-                                                    Badge { text: "winspool.drv RAW"; variant: "success"; has-dot: true; }
+                                                    Text { text: "Windows Spooler:"; font-size: Typography.size-xs; color: Palette.text-secondary; vertical-alignment: center; }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Badge { text: "winspool.drv RAW"; variant: "success"; has-dot: true; }
+                                                    }
                                                 }
                                                 HorizontalLayout {
                                                     alignment: space-between;
-                                                    Text { text: "Auto-Guillotine Cutter:"; font-size: Typography.size-xs; color: Palette.text-secondary; }
-                                                    Badge { text: "Full Cut (GS V 0)"; variant: "neutral"; }
+                                                    Text { text: "Auto-Guillotine Cutter:"; font-size: Typography.size-xs; color: Palette.text-secondary; vertical-alignment: center; }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Badge { text: "Full Cut (GS V 0)"; variant: "neutral"; }
+                                                    }
                                                 }
                                             }
 
@@ -2515,12 +2527,16 @@ export component AppWindow inherits Window {
                                                 font-size: Typography.size-base;
                                                 font-weight: Typography.weight-semibold;
                                                 color: Palette.text-primary;
+                                                vertical-alignment: center;
                                             }
 
-                                            Badge {
-                                                text: "Persistent SQLite";
-                                                variant: "success";
-                                                has-dot: true;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Badge {
+                                                    text: "Persistent SQLite";
+                                                    variant: "success";
+                                                    has-dot: true;
+                                                }
                                             }
                                         }
 
@@ -2701,10 +2717,13 @@ export component AppWindow inherits Window {
                                                 vertical-alignment: center;
                                             }
 
-                                            Badge {
-                                                text: root.shortcut-installed ? "Installed" : "Not Created";
-                                                variant: root.shortcut-installed ? "success" : "neutral";
-                                                has-dot: root.shortcut-installed;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Badge {
+                                                    text: root.shortcut-installed ? "Installed" : "Not Created";
+                                                    variant: root.shortcut-installed ? "success" : "neutral";
+                                                    has-dot: root.shortcut-installed;
+                                                }
                                             }
                                         }
 
@@ -2777,17 +2796,23 @@ export component AppWindow inherits Window {
                                 spacing: Spacing.space-sm;
                                 alignment: end;
 
-                                Badge {
-                                    text: "RSS: " + root.hw-app-memory;
-                                    variant: "success";
-                                    has-dot: true;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Badge {
+                                        text: "RSS: " + root.hw-app-memory;
+                                        variant: "success";
+                                        has-dot: true;
+                                    }
                                 }
 
-                                Button {
-                                    text: "Resample";
-                                    variant: "secondary";
-                                    clicked => {
-                                        root.refresh-hardware-diagnostics();
+                                VerticalLayout {
+                                    alignment: center;
+                                    Button {
+                                        text: "Resample";
+                                        variant: "secondary";
+                                        clicked => {
+                                            root.refresh-hardware-diagnostics();
+                                        }
                                     }
                                 }
                             }
@@ -2818,11 +2843,15 @@ export component AppWindow inherits Window {
                                             font-size: Typography.size-base;
                                             font-weight: Typography.weight-semibold;
                                             color: Palette.text-primary;
+                                            vertical-alignment: center;
                                         }
-                                        Badge {
-                                            text: root.hw-cpu-cores + " Cores";
-                                            variant: "primary";
-                                            has-dot: true;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Badge {
+                                                text: root.hw-cpu-cores + " Cores";
+                                                variant: "primary";
+                                                has-dot: true;
+                                            }
                                         }
                                     }
 
@@ -2896,11 +2925,15 @@ export component AppWindow inherits Window {
                                             font-size: Typography.size-base;
                                             font-weight: Typography.weight-semibold;
                                             color: Palette.text-primary;
+                                            vertical-alignment: center;
                                         }
-                                        Badge {
-                                            text: root.hw-ram-total + " Total";
-                                            variant: "success";
-                                            has-dot: true;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Badge {
+                                                text: root.hw-ram-total + " Total";
+                                                variant: "success";
+                                                has-dot: true;
+                                            }
                                         }
                                     }
 
@@ -2979,11 +3012,15 @@ export component AppWindow inherits Window {
                                             font-size: Typography.size-base;
                                             font-weight: Typography.weight-semibold;
                                             color: Palette.text-primary;
+                                            vertical-alignment: center;
                                         }
-                                        Badge {
-                                            text: "RTX Accelerated";
-                                            variant: "primary";
-                                            has-dot: true;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Badge {
+                                                text: "RTX Accelerated";
+                                                variant: "primary";
+                                                has-dot: true;
+                                            }
                                         }
                                     }
 
@@ -3041,11 +3078,15 @@ export component AppWindow inherits Window {
                                             font-size: Typography.size-base;
                                             font-weight: Typography.weight-semibold;
                                             color: Palette.text-primary;
+                                            vertical-alignment: center;
                                         }
-                                        Badge {
-                                            text: "x86_64 Native";
-                                            variant: "success";
-                                            has-dot: true;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Badge {
+                                                text: "x86_64 Native";
+                                                variant: "success";
+                                                has-dot: true;
+                                            }
                                         }
                                     }
 

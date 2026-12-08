@@ -29,10 +29,11 @@ c/
 ├── publish.ps1                # Automated Crates.io release script (UNTRACKED by Git)
 │
 ├── src/
-│   ├── main.rs                # Standalone application entrypoint (UI event loop, timer, channels)
-│   ├── lib.rs                 # Library entrypoint (re-exports Palette, system_info, and db)
-│   ├── db.rs                  # Thread-safe SQLite engine with WAL mode & CRUD worker actor
+│   ├── main.rs                # Standalone application entrypoint (UI event loop, window persistence, channels)
+│   ├── lib.rs                 # Library entrypoint (re-exports Palette, system_info, db, receipt_printer)
+│   ├── db/mod.rs              # Thread-safe SQLite engine with WAL mode, batch ops & window state persistence
 │   ├── file_tree.rs           # In-process directory & tree scanner with sub-ms flattened traversal
+│   ├── receipt_printer.rs     # 80mm ASCII receipt & ESC/POS binary generator with sanitized disk spooling
 │   ├── shortcut.rs            # 1-line native desktop shortcut builder (.lnk / .desktop) & safe removal
 │   └── system_info.rs         # 360° hardware telemetry API (CPU, RAM, GPU, OS, graphics surface)
 │
@@ -77,6 +78,7 @@ c/
 │   └── organisms/             # High-level desktop modules
 │       ├── modal.slint        # Centered backdrop dialog
 │       ├── crud_modal.slint   # Data entry & edit modal form for SQLite records
+│       ├── batch_edit_modal.slint # Multi-row selective attribute override modal for SQLite records
 │       ├── dropdown.slint     # Contextual PopupWindow with outside-click dismissal
 │       ├── feed.slint         # High-frequency event ticker list
 │       ├── sidebar.slint      # Collapsible navigation rail (250px full <-> 68px icon rail)
@@ -88,6 +90,7 @@ c/
 │       └── checkout_modal.slint # Multi-rail checkout dialog (PCI-DSS Card, UPI QR, Zero-Leak Crypto)
 │
 └── examples/                  # Isolated Domain Showcase Applications (Zero Bloat)
+    ├── benchmark.rs           # Cold-start, RSS, and SQLite WAL throughput benchmark suite
     ├── crypto_tracker.rs      # High-speed live Crypto Price Tracker binary
     ├── crypto_tracker.slint   # Domain-specific trading UI utilizing design tokens
     ├── pos_terminal.rs        # Enterprise Retail & Point-of-Sale Terminal binary with SQLite WAL
@@ -199,7 +202,8 @@ cargo clean
   - ✅ **FormField, ContextMenu & ReceiptCanvas Molecules:** Production form validation wrapper with required asterisks and error states, floating action popover with accelerator shortcuts, and industrial thermal document renderer.
   - ✅ **Demo 2 (Enterprise POS Terminal):** High-speed 120 FPS retail counter terminal with catalog search, ticket stepper, context menu discounts, cash/card/QR checkout modal with real-time change calculation, receipt canvas, and transactional SQLite WAL ledger (`examples/pos_terminal.rs`).
   - ✅ **Demo 3 (DevForge Developer Utility Studio):** High-speed **8.09 MB** Swiss Army Knife for software engineers (`examples/dev_forge.rs`). Features Text & Multi-Case telemetry, Cryptographic Multi-Hash (SHA-256, SHA-512, SHA-1, MD5, CRC32) with live checksum verification, Base64 & URL percent encode/decode with 1-click swap, UUID v4 & ULID batch generator, JSON 2-space/4-space formatter & minifier with AST syntax linter, and live Unix Epoch <-> ISO-8601 UTC converter.
-  - ✅ **Exhaustive Component Expansion:** Expanded with `CreditBadge` & `PricingCard` (Molecules), `PlanSelector` & `CheckoutModal` (Organisms), bringing the total to an unrivaled **40 production-grade native desktop components**.
+  - ✅ **Exhaustive Component Expansion:** Expanded with `CreditBadge` & `PricingCard` (Molecules), `PlanSelector`, `CheckoutModal`, & `BatchEditModal` (Organisms), bringing the total to **41 production-grade native desktop components** exported in `ui/index.slint`.
+  - ✅ **Persistent Window Geometry:** Saves and restores window size, position, and maximized state in SQLite (`window_state`) on close/relaunch with off-screen/minimized coordinate validation.
   - ✅ **Desktop Monetization & Payment Suite (Tier 2 & 3):** Full native desktop billing primitives: `CreditBadge` with real-time balance counter and usage gauge, `PricingCard` with highlight ribbons and feature checkmarks, `PlanSelector` with dynamic monthly/annual/credits switcher, and `CheckoutModal` multi-rail overlay.
   - ✅ **Demo 4 (DevBilling Studio & Entitlements Engine):** High-speed 120 FPS desktop payment and licensing studio (`examples/billing_hub.rs`). Features multi-rail checkout: PCI-DSS compliant browser redirect, India dynamic UPI QR code with countdown timer and webhook simulator, Zero-Leak non-custodial cryptocurrency checkout with xPub public address derivation, mempool watcher, and live 4-step block confirmations (0/12 -> 12/12), plus live compute credit deduction and atomic SQLite WAL audit ledger!
   - ✅ **Vintage Sepia Display Mode:** Warm parchment (`#F4ECD8`), antique alabaster surfaces (`#FBF7EE`), espresso ink typography (`#382818`), and roasted chestnut secondary accents (`#7D654A`), integrated with persistent SQLite preference storage and 3-way segmented theme switcher (`Clean Light`, `Slate Dark`, `Vintage Sepia`).

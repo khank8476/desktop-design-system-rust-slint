@@ -8,14 +8,14 @@ A hardware-accelerated, pure native desktop design system built with **Rust** an
 
 ## 🌟 Key Features
 
-- **🚀 100% Pure Native & Compiled**: Compiles down to a standalone **~7.7 MB** native executable with Link-Time Optimization (`cargo build --release`). Zero Chromium or Node.js runtime bloat.
+- **🚀 100% Pure Native & Compiled**: Compiles down to a standalone **9.45 MB** native executable with Link-Time Optimization (`cargo build --release`). Zero Chromium or Node.js runtime bloat.
 - **🎨 Reactive Design Tokens**: Unified design tokens for colors, typography, and spacing.
 - **🌓 Automatic OS Dark/Light Detection**: Real-time operating system theme detection (queries Windows Registry, macOS Appearance, and Linux FreeDesktop portals).
 - **🖥️ HiDPI & Retina-Ready**: Calibrated typography scaling and subpixel antialiasing using direct GPU vector rendering (DirectX / Metal / Vulkan).
 - **🪟 Collapsible Master-Detail Navigation**: Responsive 250px full sidebar to 68px compact icon rail with GPU-smooth animations.
 - **🌲 Hierarchical TreeView & Folder Browser**: In-process filesystem scanning (`file_tree.rs`) with native folder picker dialog (`rfd`), manual path navigation, quick jump shortcuts, collapsible folders, and active node inspector.
 - **🔗 Native Desktop Shortcut Generator**: 1-line in-process Windows Shell `.lnk` and Linux `.desktop` launcher creation with embedded app icons, smart deduplication, and 5-barrier safe removal.
-- **💾 Persistent UI Preferences Engine**: Bundled SQLite key-value preference engine with WAL mode and asynchronous actor thread (e.g., auto-persisting sidebar collapse/expand state across app restarts).
+- **💾 Persistent UI & Window State Engine**: Bundled SQLite key-value preference engine with WAL mode and asynchronous actor thread (auto-persisting theme mode, accent color, sidebar collapse state, and window size/position/maximized geometry across app restarts).
 - **🗂️ 3-Tier Segmented Sub-Tab Architecture**: Organized component navigation dividing atomic primitives, interactive molecules, and complex organisms.
 - **📅 Modern DatePicker & TimePicker**: Interactive calendar month popover with fluid navigation and precision 24H/12H hour-minute time steppers.
 - **🧩 Reusable Library Architecture**: Dual-target crate (both an interactive executable app and a reusable library for other desktop software).
@@ -67,6 +67,7 @@ ui/
 ├── organisms/
 │   ├── modal.slint        # Centered dialog card with dimmed backdrop
 │   ├── crud_modal.slint   # Interactive modal form for SQLite record creation
+│   ├── batch_edit_modal.slint # Multi-row selective attribute override modal for SQLite records
 │   ├── dropdown.slint     # Top-level PopupWindow with auto-dismiss
 │   ├── feed.slint         # Live streaming telemetry event feed
 │   ├── sidebar.slint      # Collapsible desktop master-detail navigation sidebar
@@ -314,7 +315,7 @@ cargo run --release --example benchmark
 ## 🏰 Our Novel MOAT
 
 1. **Hardware-Compiled Direct-GPU (Anti-Electron):** While modern desktop tools bundle 300MB+ Chromium runtimes that eat 500MB of RAM, this application compiles directly to DirectX 12 / Metal / Vulkan surfaces with sub-25MB memory consumption and cold-starts in under 60 milliseconds.
-2. **Full-Stack Desktop Starter:** Unlike web UI libraries (Tailwind, Radix) which leave the backend to you, and unlike raw Rust UI toolkits (Iced, egui) which lack design tokens, this crate delivers an end-to-end native desktop framework (Tokens + 36 Components + Local SQLite + Thread-safe CRUD).
+2. **Full-Stack Desktop Starter:** Unlike web UI libraries (Tailwind, Radix) which leave the backend to you, and unlike raw Rust UI toolkits (Iced, egui) which lack design tokens, this crate delivers an end-to-end native desktop framework (Tokens + 41 Components + Local SQLite + Thread-safe CRUD).
 3. **Air-Gapped Zero-Web Security:** Zero JavaScript, zero DOM, zero npm vulnerabilities, and complete immunity to browser-based local exploits.
 
 ---

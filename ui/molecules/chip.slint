@@ -23,16 +23,16 @@ export component Chip {
         border-color: root.selected ? Palette.accent :
                      root.variant == "primary" ? Palette.accent.with-alpha(0.5) :
                      root.variant == "success" ? Palette.success.with-alpha(0.5) :
-                     root.variant == "warning" ? #f59e0b88 :
+                     root.variant == "warning" ? Palette.warning.with-alpha(0.5) :
                      root.variant == "danger" ? Palette.danger.with-alpha(0.5) :
                      Palette.border-subtle;
 
         background: root.selected ? (Palette.accent.with-alpha(0.20)) :
                     body-touch.has-hover ? Palette.bg-surface-hover :
-                    root.variant == "primary" ? (Palette.dark-mode ? #1e3a8a33 : #eff6ff) :
-                    root.variant == "success" ? (Palette.dark-mode ? #064e3b33 : #ecfdf5) :
-                    root.variant == "warning" ? (Palette.dark-mode ? #78350f33 : #fffbeb) :
-                    root.variant == "danger"  ? (Palette.dark-mode ? #7f1d1d33 : #fef2f2) :
+                    root.variant == "primary" ? Palette.accent.with-alpha(Palette.dark-mode ? 0.18 : 0.10) :
+                    root.variant == "success" ? Palette.success.with-alpha(Palette.dark-mode ? 0.18 : 0.10) :
+                    root.variant == "warning" ? Palette.warning.with-alpha(Palette.dark-mode ? 0.18 : 0.10) :
+                    root.variant == "danger"  ? Palette.danger.with-alpha(Palette.dark-mode ? 0.18 : 0.10) :
                     Palette.bg-surface;
 
         animate background { duration: 100ms; }
@@ -60,7 +60,7 @@ export component Chip {
                             colorize: root.selected ? Palette.accent :
                                       root.variant == "primary" ? Palette.accent :
                                       root.variant == "success" ? Palette.success :
-                                      root.variant == "warning" ? #f59e0b :
+                                      root.variant == "warning" ? Palette.warning :
                                       root.variant == "danger" ? Palette.danger :
                                       Palette.text-secondary;
                         }
